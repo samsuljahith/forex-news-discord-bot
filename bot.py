@@ -22,7 +22,6 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 FEEDS = {
-    "FXStreet": "https://www.fxstreet.com/rss/news",
     "ForexLive": "https://www.forexlive.com/feed/news",
     "Investing.com": "https://www.investing.com/rss/news_1.rss",
     "ActionForex": "https://www.actionforex.com/feed/",

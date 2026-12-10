@@ -4,7 +4,7 @@ Posts forex headlines to a Discord channel every 15 minutes, tagged by expected 
 
 ## What it posts
 
-- **News** from FXStreet, ForexLive, Investing.com (forex) and ActionForex, de-duplicated.
+- **News** from ForexLive, Investing.com (forex) and ActionForex, de-duplicated.
   - 🔴 **MAJOR · market-moving**: central-bank rate decisions, top-tier data prints (CPI, NFP, GDP, PMI, retail sales…), intervention, shock events.
   - 🟢 **MINOR**: analyst commentary, outlooks, previews, technical pieces, session wraps.
   - **Affects** lists the currencies a headline mentions (USD, EUR, GBP, JPY, XAU…).
