@@ -25,3 +25,6 @@ python3 bot.py classify
 `state.json` stores what's already been posted. The workflow commits it after each run.
 
 Not financial advice. Headlines link to their original publishers.
+
+## Session-open alerts
+`python bot.py sessions` posts to a second channel (secret `SESSION_WEBHOOK_URL`) when Tokyo (09:00), London (08:00) and New York (08:00) open in local time, Mon–Fri. Daylight saving is handled with `zoneinfo`. Optional role pings: `SESSION_ROLE_ID`. For 🔴 major news, `NEWS_ROLE_ID` is pinged at most once an hour.
