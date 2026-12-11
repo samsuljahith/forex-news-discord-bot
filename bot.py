@@ -3,9 +3,11 @@
 Usage:
   python bot.py news       # post new headlines since the last run
   python bot.py calendar   # post today's economic calendar (IST)
+  python bot.py sessions   # post Tokyo / London / New York session-open alerts (Mon-Fri)
   python bot.py classify   # dry run: print how current headlines would be tagged
 
-Env: DISCORD_WEBHOOK_URL (required for news/calendar).
+Env: DISCORD_WEBHOOK_URL (news/calendar), SESSION_WEBHOOK_URL (sessions),
+     NEWS_ROLE_ID / SESSION_ROLE_ID (optional: role to ping for major news / session opens).
 Standard library only, so it runs on GitHub Actions without installing anything.
 """
 import html
@@ -20,6 +22,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 FEEDS = {
     "ForexLive": "https://www.forexlive.com/feed/news",
@@ -32,6 +35,15 @@ IST = timezone(timedelta(hours=5, minutes=30))
 CALENDAR_HOUR_IST = 7               # post the day's calendar on the first run after 07:00 IST
 MAX_AGE = timedelta(hours=6)        # ignore stale items (e.g. after an outage)
 MAX_SEEN = 3000
+NEWS_PING_GAP = timedelta(minutes=60)   # ping the news role at most once an hour
+SESSION_WINDOW = timedelta(minutes=30)  # post a session alert if a run lands within 30 min of the open
+
+# Market opens in each city's local time, so daylight-saving changes are handled automatically.
+SESSIONS = [
+    ("Tokyo", "Asia/Tokyo", 9, "🗼", 0x9B59B6, "Asian session. Usually quieter; JPY, AUD and NZD pairs move most."),
+    ("London", "Europe/London", 8, "🇬🇧", 0x3498DB, "Biggest session of the day. EUR and GBP pairs wake up, breakouts are common."),
+    ("New York", "America/New_York", 8, "🗽", 0xE67E22, "US data comes out now. London + New York overlap = highest volume of the day."),
+]
 UA = "Mozilla/5.0 (compatible; forex-news-discord-bot/1.0)"
 
 RED, GREEN, GOLD = 0xE74C3C, 0x2ECC71, 0xF1C40F
@@ -162,8 +174,8 @@ def read_feeds():
     return items
 
 
-def post(payload: dict):
-    url = os.environ["DISCORD_WEBHOOK_URL"]
+def post(payload: dict, url_env: str = "DISCORD_WEBHOOK_URL"):
+    url = os.environ[url_env]
     data = json.dumps(payload).encode()
     for _ in range(5):
         req = urllib.request.Request(url + "?wait=true", data=data, method="POST",
@@ -231,8 +243,19 @@ def cmd_news():
         print(f"first run: marking {len(items)} items as seen")
         uniq = uniq[-3:]
 
+    role = os.environ.get("NEWS_ROLE_ID", "").strip()
+    last_ping = state.get("news_pinged_at")
+    can_ping = role and not first_run and (
+        not last_ping or now - datetime.fromisoformat(last_ping) >= NEWS_PING_GAP)
     for start in range(0, len(uniq), 10):  # Discord allows 10 embeds per message
-        post({"username": "AURA News", "embeds": [news_embed(i) for i in uniq[start:start + 10]]})
+        batch = uniq[start:start + 10]
+        payload = {"username": "AURA News", "embeds": [news_embed(i) for i in batch]}
+        if can_ping and any(classify(i["title"]) for i in batch):
+            payload["content"] = f"<@&{role}> 🔴 major market news"
+            payload["allowed_mentions"] = {"roles": [role]}
+            state["news_pinged_at"] = now.isoformat()
+            can_ping = False
+        post(payload)
     print(f"posted {len(uniq)} new item(s)")
 
     state["seen"].extend(i["id"] for i in items if i["id"] not in seen)
@@ -298,6 +321,33 @@ def cmd_calendar():
     print(f"calendar posted: {len(rows['High'])} high, {len(rows['Medium'])} medium")
 
 
+def cmd_sessions():
+    state = load_state()
+    posted = state.setdefault("sessions_posted", {})
+    now = datetime.now(timezone.utc)
+    role = os.environ.get("SESSION_ROLE_ID", "").strip()
+    for name, tz, hour, emoji, color, tip in SESSIONS:
+        local = now.astimezone(ZoneInfo(tz))
+        opens = local.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if local.weekday() >= 5 or not (opens <= local < opens + SESSION_WINDOW):
+            continue
+        key = opens.date().isoformat()
+        if posted.get(name) == key and "--force" not in sys.argv:
+            continue
+        ist = opens.astimezone(IST)
+        payload = {"username": "AURA Sessions", "embeds": [{
+            "title": f"{emoji} {name} session is open",
+            "description": f"Opened at **{ist:%I:%M %p} IST**.\n{tip}\n\n🧮 Check the 📅 calendar for red-folder news before you trade. Risk 1%, always use a stop loss.",
+            "color": color}]}
+        if role:
+            payload["content"] = f"<@&{role}>"
+            payload["allowed_mentions"] = {"roles": [role]}
+        post(payload, "SESSION_WEBHOOK_URL")
+        posted[name] = key
+        print(f"session alert: {name}")
+    save_state(state)
+
+
 def cmd_classify():
     for i in read_feeds():
         tag = "MAJOR" if classify(i["title"]) else "minor"
@@ -305,4 +355,4 @@ def cmd_classify():
 
 
 if __name__ == "__main__":
-    {"news": cmd_news, "calendar": cmd_calendar, "classify": cmd_classify}[sys.argv[1]]()
+    {"news": cmd_news, "calendar": cmd_calendar, "sessions": cmd_sessions, "classify": cmd_classify}[sys.argv[1]]()

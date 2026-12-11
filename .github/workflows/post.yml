@@ -22,12 +22,19 @@ jobs:
       - name: Post news
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          NEWS_ROLE_ID: "1580871038735228998"
         run: python3 -I bot.py news
 
       - name: Post daily calendar (first run after 07:00 IST)
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python3 -I bot.py calendar
+
+      - name: Post session-open alerts (Tokyo / London / New York)
+        env:
+          SESSION_WEBHOOK_URL: ${{ secrets.SESSION_WEBHOOK_URL }}
+          SESSION_ROLE_ID: "1580871805915238411"
+        run: python3 -I bot.py sessions
 
       - name: Save state
         if: always()
